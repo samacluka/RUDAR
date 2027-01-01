@@ -34,8 +34,5 @@ This application uses a agentic flow for prompting LLMs. Instead of single-shot 
 ## Database Data Integrity
 The database uses a series of stored procedures, triggers, and constraint definitions to maintain data integrity. For example, cascding soft deletes are hanled via triggers and analogous hard deletes via foreign key constraints constraints. The stored procs are used strategically in the codebase to ensure stale data is discarded before new data is inserted (atomically), or for vector cosine similarity comparison on large datasets. 
 
-## Custom Python ORM
-Frustration with SQLAlchamey led to creating a custom python ORM which provides way faster query executions + more custom query building. Nowhere is this more apparent than in the `block` object which has embeddings fields that require special mapping to and from MariaDB. This ORM is simply a Base class for each model class and a Column defintion class that each model must define (the `id` and `deleted_at` columns are implied for each model). This ORM supports all CRUD operations. Particularly, saving differentiates between insert and update statements. Finally, there is a batch operation functionality which lets you run a method against all entries in a database query in batches to avoid loading the whole database in memory.
-
 ## AgGrid Filters/Sorts to SQL Query
 To support server-side filtering/sorting while using the AgGrid community edition this application has a complex process of parsing, interpreting, and then converting each applied filter/sort to valid SQL. This is all done in Java, meaning the AgGrid FilterModel and SortModel objects had to be re-created as Java classes. Ultimately, this feature helps make the UI more useful.
