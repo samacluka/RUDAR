@@ -1,5 +1,6 @@
 package com.rudar.missioncontrol.utils;
 
+import com.rudar.missioncontrol.exceptions.InvalidQueryException;
 import com.rudar.missioncontrol.models.filters.AgFilterModel;
 import com.rudar.missioncontrol.models.filters.AgSortModel;
 import com.rudar.missioncontrol.models.filters.QueryConditions;
@@ -9,6 +10,8 @@ import lombok.NoArgsConstructor;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -56,6 +59,10 @@ public class QueryUtil {
     private static Map<String, String> tableAliases;
     private static Map<String, String> columnNames;
     private static Map<String, String> fkNames;
+
+    private static final Set<String> REPORT_COLUMN_KEYS = Set.of(
+            "id", "name", "path", "notes", "hasBlocks", "hasEmbeddings", "is_deleted", "deleted_at"
+    );
 
     static {
         initializeTableAliases();
@@ -113,7 +120,7 @@ public class QueryUtil {
             } else {
                 whereClause.append("(");
                 for(int i  = 0; i < filter.getConditions().size(); i++){
-                    if(i != 0) whereClause.append(") ").append(filter.getOperator()).append(" (");
+                    if(i != 0) whereClause.append(") ").append(getLogicalOperator(filter.getOperator())).append(" (");
                     handleSingleFilter(whereClause, queryParams, entry.getKey(), filter.getConditions().get(i), paramNum++, fkNum++);
                 }
                 whereClause.append(")");
@@ -133,7 +140,10 @@ public class QueryUtil {
     private static String generateOrderBy(List<AgSortModel> agSortModels, String defaultOrderBy){
         if(agSortModels == null || agSortModels.isEmpty()) return defaultOrderBy;
 
-        List<String> order = agSortModels.stream().map(QueryUtil::handleSingleSortModel).toList();
+        List<String> order = agSortModels.stream()
+                .map(QueryUtil::handleSingleSortModel)
+                .filter(Objects::nonNull)
+                .toList();
         String orderBy = String.join(", ", order);
 
         return orderBy.isBlank() ? defaultOrderBy : orderBy;
@@ -144,8 +154,26 @@ public class QueryUtil {
 
         String tableAlias = getTableAlias(agSortModel.getColId());
         String columnName = getColumnName(agSortModel.getColId());
-        String direction = agSortModel.getSort() == null || agSortModel.getSort().isBlank() ? "" : agSortModel.getSort();
-        return String.format("%s%s%s %s", tableAlias, OP_DELIMITER, columnName, direction);
+        String direction = getSortDirection(agSortModel.getSort());
+        return String.format("%s%s%s%s", tableAlias, OP_DELIMITER, columnName, direction);
+    }
+
+    private static String getSortDirection(String sort) {
+        if (sort == null || sort.isBlank()) return "";
+        return switch (sort.toLowerCase()) {
+            case "asc" -> " ASC";
+            case "desc" -> " DESC";
+            default -> throw new InvalidQueryException("Unsupported sort direction: " + sort);
+        };
+    }
+
+    private static String getLogicalOperator(String operator) {
+        if (operator == null || operator.isBlank()) return "AND";
+        return switch (operator.toUpperCase()) {
+            case "AND" -> "AND";
+            case "OR" -> "OR";
+            default -> throw new InvalidQueryException("Unsupported filter operator: " + operator);
+        };
     }
 
     private static void handleSingleFilter(StringBuilder whereClause, Map<String, Object> queryParams, String keys, AgFilterModel filter, int paramNum, int fkNum){
@@ -200,7 +228,7 @@ public class QueryUtil {
             case DATA_TYPE_BOOLEAN -> appendBooleanFilterCondition(whereClause, queryParams, filter, tableAlias, columnName, parameterName);
             case DATA_TYPE_STRING -> appendTextFilterCondition(whereClause, queryParams, filter, tableAlias, columnName, parameterName);
             case DATA_TYPE_DATE -> appendDateFilterCondition(whereClause, queryParams, filter, tableAlias, columnName, parameterName);
-            default -> throw new IllegalArgumentException("Unsupported filter type: " + filter.getFilterType());
+            default -> throw new InvalidQueryException("Unsupported filter type: " + filter.getFilterType());
         }
     }
 
@@ -320,13 +348,13 @@ public class QueryUtil {
         } else if (FILTER_TYPE_NONE.equals(filter.getType())) {
             // DNGN - Boolean None filter type must reach here
         } else {
-            throw new IllegalStateException("Boolean filter type must be either blank, notBlank, equals, or none");
+            throw new InvalidQueryException("Boolean filter type must be either blank, notBlank, equals, or none");
         }
     }
 
     private static Boolean parseBooleanFilterValue(Object filterValue) {
         if (filterValue == null) {
-            throw new IllegalStateException("Boolean filter value cannot be null when using equals");
+            throw new InvalidQueryException("Boolean filter value cannot be null when using equals");
         }
         if (filterValue instanceof Boolean booleanValue) {
             return booleanValue;
@@ -334,33 +362,54 @@ public class QueryUtil {
         if (filterValue instanceof String stringValue) {
             return Boolean.parseBoolean(stringValue);
         }
-        throw new IllegalStateException("Boolean filter value must be either boolean or string");
+        throw new InvalidQueryException("Boolean filter value must be either boolean or string");
     }
 
     private static String getTableAlias(String key) {
         String[] split = key.split(Pattern.quote("."));
         return switch (split.length) {
             case 1 -> tableAliases.get("reports");
-            case 3 -> tableAliases.get(split[0]);
-            default -> throw new IllegalStateException("Unparsable Table Name");
+            case 3 -> {
+                String alias = tableAliases.get(split[0]);
+                if (alias == null) throw new InvalidQueryException("Unknown table: " + split[0]);
+                yield alias;
+            }
+            default -> throw new InvalidQueryException("Unparsable table name: " + key);
         };
     }
 
     private static String getColumnName(String key) {
         String[] split = key.split(Pattern.quote("."));
         return switch (split.length) {
-            case 1 -> columnNames.getOrDefault(split[0], split[0]);
-            case 3 -> columnNames.get(split[2]);
-            default -> throw new IllegalStateException("Unparsable Column Name");
+            case 1 -> getReportColumnName(split[0]);
+            case 3 -> {
+                String columnName = columnNames.get(split[2]);
+                if (columnName == null) throw new InvalidQueryException("Unknown column: " + split[2]);
+                yield columnName;
+            }
+            default -> throw new InvalidQueryException("Unparsable column name: " + key);
         };
+    }
+
+    private static String getReportColumnName(String columnKey) {
+        if (!REPORT_COLUMN_KEYS.contains(columnKey)) {
+            throw new InvalidQueryException("Unknown column: " + columnKey);
+        }
+        return columnNames.getOrDefault(columnKey, columnKey);
     }
 
     private static Integer getFKID(String key) {
         String[] split = key.split(Pattern.quote("."));
         return switch (split.length) {
             case 1 -> null;
-            case 3 -> Integer.parseInt(split[1]);
-            default -> throw new IllegalStateException("Unparsable FK ID");
+            case 3 -> {
+                try {
+                    yield Integer.parseInt(split[1]);
+                } catch (NumberFormatException e) {
+                    throw new InvalidQueryException("Invalid parameter ID: " + split[1]);
+                }
+            }
+            default -> throw new InvalidQueryException("Unparsable column key: " + key);
         };
     }
 
@@ -373,7 +422,7 @@ public class QueryUtil {
             case FILTER_TYPE_LESS_THAN_OR_EQUAL -> OP_LESS_THAN_OR_EQUAL;
             case FILTER_TYPE_GREATER_THAN -> OP_GREATER_THAN;
             case FILTER_TYPE_GREATER_THAN_OR_EQUAL -> OP_GREATER_THAN_OR_EQUAL;
-            default -> throw new IllegalArgumentException("Unsupported numeric filter type: " + type);
+            default -> throw new InvalidQueryException("Unsupported numeric filter type: " + type);
         };
     }
 
@@ -385,7 +434,7 @@ public class QueryUtil {
             case FILTER_TYPE_NOT_CONTAINS -> OP_NOT_LIKE + OP_PARAM_START + parameterName;
             case FILTER_TYPE_BLANK -> OP_IS_NULL;
             case FILTER_TYPE_NOT_BLANK -> OP_IS_NOT_NULL;
-            default -> throw new IllegalArgumentException("Unsupported text filter type: " + type);
+            default -> throw new InvalidQueryException("Unsupported text filter type: " + type);
         };
     }
 
@@ -395,7 +444,7 @@ public class QueryUtil {
             case FILTER_TYPE_STARTS_WITH -> value + OP_FUZZY;
             case FILTER_TYPE_ENDS_WITH -> OP_FUZZY + value;
             case FILTER_TYPE_EQUAL, FILTER_TYPE_NOT_EQUAL -> value;
-            default -> throw new IllegalArgumentException("Unsupported text filter type: " + type);
+            default -> throw new InvalidQueryException("Unsupported text filter type: " + type);
         };
     }
 
@@ -407,7 +456,7 @@ public class QueryUtil {
             case FILTER_TYPE_LESS_THAN_OR_EQUAL -> OP_LESS_THAN_OR_EQUAL;
             case FILTER_TYPE_GREATER_THAN -> OP_GREATER_THAN;
             case FILTER_TYPE_GREATER_THAN_OR_EQUAL -> OP_GREATER_THAN_OR_EQUAL;
-            default -> throw new IllegalArgumentException("Unsupported date filter type: " + type);
+            default -> throw new InvalidQueryException("Unsupported date filter type: " + type);
         };
     }
 }
