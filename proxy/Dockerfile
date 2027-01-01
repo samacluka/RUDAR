@@ -3,10 +3,10 @@ FROM node:22 AS mcbuild
 
 WORKDIR /mcapp
 
-COPY ./angular/package*.json ./
-COPY ./angular/angular.json ./
-COPY ./angular/tsconfig*.json ./
-COPY ./angular/src/ src/
+COPY ./frontend/package*.json ./
+COPY ./frontend/angular.json ./
+COPY ./frontend/tsconfig*.json ./
+COPY ./frontend/src/ src/
 
 RUN npm install
 RUN npm run build.prod
@@ -34,10 +34,10 @@ RUN mkdir -p /etc/nginx/ssl
 COPY --from=mcbuild /mcapp/dist/rudarmc/browser /usr/share/nginx/html/mc
 COPY --from=psbuild /psapp/dist/rudarca/browser /usr/share/nginx/html/root
 
-COPY ./nginx/nginx.conf /etc/nginx/nginx.conf
-COPY ./nginx/error502.html /usr/share/nginx/html/
+COPY ./proxy/nginx.conf /etc/nginx/nginx.conf
+COPY ./proxy/error502.html /usr/share/nginx/html/
 
-COPY ./nginx/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY ./proxy/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY ./replace_env_vars.sh /usr/local/bin/replace_env_vars.sh
 
 RUN apk add --no-cache bash

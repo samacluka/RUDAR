@@ -2,7 +2,7 @@ services:
   supersetapp:
     build:
       context: .
-      dockerfile: superset/Dockerfile
+      dockerfile: bi/Dockerfile
       args:
         SUPERSET_PORT: ${SUPERSET_PORT}
     restart: on-failure

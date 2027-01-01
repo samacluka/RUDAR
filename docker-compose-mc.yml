@@ -2,7 +2,7 @@ services:
   mysqlapp:
     build:
       context: .
-      dockerfile: mysql/Dockerfile
+      dockerfile: db/Dockerfile
     restart: on-failure
     deploy:
       restart_policy:
@@ -45,7 +45,7 @@ services:
   springapp:
     build:
       context: .
-      dockerfile: spring/Dockerfile
+      dockerfile: backend/Dockerfile
     restart: on-failure
     deploy:
       restart_policy:
@@ -79,7 +79,7 @@ services:
   angularapp:
     build:
       context: .
-      dockerfile: nginx/Dockerfile
+      dockerfile: proxy/Dockerfile
     restart: on-failure
     deploy:
       restart_policy:
