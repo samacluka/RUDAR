@@ -6,7 +6,7 @@ import requests
 from app.models import Similarity, Block
 from app.services.EmbeddingService import generate_embeddings
 from app.utils.url_util import get_spring_url
-from app.utils.db_util import get_db_connection
+from app.db import get_db_connection
 from app.config import Config
 
 class SearchService:

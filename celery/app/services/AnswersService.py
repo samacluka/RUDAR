@@ -7,7 +7,7 @@ from app.models import Answer, Prompt, Report, Task
 from app.services.AgentService import ask_and_save
 from app.services.PromptsService import PromptsService
 from app.services.ParametersService import ParametersService
-from app.utils.db_util import get_db_connection
+from app.db import get_db_connection
 
 class AnswersService:
 

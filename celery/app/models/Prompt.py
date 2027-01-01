@@ -12,15 +12,11 @@ class Prompt(Base):
     text: Mapped[Optional[str]] = mapped_column(Text)
     order_number: Mapped[int] = mapped_column(Integer)
 
-    similarities = []
-    parameters = []
-    chained_answers = []
+    _pseudo_attr_defaults = {'similarities': list, 'parameters': list, 'chained_answers': list}
 
     def __init__(self, id=None, deleted_at=None, name=None, text=None, order_number=None):
         super().__init__(id, deleted_at)
-        self.name = name
-        self.text = text
-        self.order_number = order_number
+        self._assign(name=name, text=text, order_number=order_number)
 
     def __repr__(self):
         return f"Prompt(name={self.name}, text={self.text}, order_number={self.order_number})"

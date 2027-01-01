@@ -35,9 +35,7 @@ class Step(Base):
 
     def __init__(self, id=None, deleted_at=None, name=None, icon_name=None, order_number=None):
         super().__init__(id, deleted_at)
-        self.name = name
-        self.icon_name = icon_name
-        self.order_number = order_number
+        self._assign(name=name, icon_name=icon_name, order_number=order_number)
 
     @classmethod
     def get_queue_name(cls, step_id):

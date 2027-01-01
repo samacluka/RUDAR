@@ -24,20 +24,31 @@ class Evaluation(Base):
     error_notes: Mapped[Optional[str]] = mapped_column(TruncatedString(300))
     order_number: Mapped[int] = mapped_column(Integer)
 
-    report = None
+    # `verified` is user input owned by the UI; the worker only reads it.
+    _readonly_attrs = frozenset({'verified'})
+
+    _pseudo_attr_defaults = {'report': None}
 
     def __init__(self, id=None, deleted_at=None, report_id=None, expression_id=None, data_type_id=None, verified=None, date_value=None, string_value=None, number_value=None, boolean_value=None, error_notes=None, order_number=None):
         super().__init__(id, deleted_at)
-        self.report_id = report_id
-        self.expression_id = expression_id
-        self.data_type_id = data_type_id
-        self.verified = verified
-        self.date_value = date_value
-        self.string_value = string_value
-        self.number_value = number_value
-        self.boolean_value = boolean_value
-        self.error_notes = error_notes
-        self.order_number = order_number
+        self._assign(report_id=report_id, expression_id=expression_id,
+                     data_type_id=data_type_id, verified=verified, date_value=date_value,
+                     string_value=string_value, number_value=number_value,
+                     boolean_value=boolean_value, error_notes=error_notes,
+                     order_number=order_number)
+
+    @property
+    def value(self):
+        from app.models import DataType
+        if self.data_type_id == DataType.STRING:
+            return self.string_value
+        elif self.data_type_id == DataType.NUMBER:
+            return self.number_value
+        elif self.data_type_id == DataType.DATE:
+            return self.date_value
+        elif self.data_type_id == DataType.BOOLEAN:
+            return self.boolean_value
+        return None
 
     @classmethod
     def beforeInsertHook(cls, session, insert_instances):

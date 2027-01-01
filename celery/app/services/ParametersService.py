@@ -3,7 +3,7 @@ logger = logging.getLogger(__name__)
 
 from typing import List
 from app.models import Parameter, Prompt, Report
-from app.utils.db_util import get_db_connection
+from app.db import get_db_connection
 
 class ParametersService:
 

@@ -10,7 +10,7 @@ from app.services.BlocksService import BlocksService
 from app.services.EvaluationsService import EvaluationsService
 from app.services.SearchService import SearchService
 from app.services.PDFService.PDFService import get_and_save_blocks_by_report
-from app.utils.db_util import get_db_connection
+from app.db import get_db_connection
 
 class TaskService:    
     

@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import List, Dict, Any, Optional
 
 import pandas as pd
-from sqlalchemy import BigInteger, DateTime, delete, func, inspect, select, text, update
+from sqlalchemy import BigInteger, DateTime, insert, delete, event, func, inspect, select, text, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.db import engine, SessionLocal
@@ -36,10 +36,34 @@ class Base(DeclarativeBase):
 
     _batch_size = 100
 
+    # Attribute names that are readable but never written by saveAll
+    # (e.g. user-input columns owned by the UI).
+    _readonly_attrs = frozenset()
+
+    # Plain (non-column) attributes populated manually by services, e.g.
+    # `report`, `prompt`, `similarities`. Declared as {name: default};
+    # callables (e.g. `list`) are invoked per instance. Initialized both in
+    # __init__ and on ORM load (which bypasses __init__ — see _on_load).
+    _pseudo_attr_defaults = {}
+
+    def _init_pseudo_attrs(self):
+        for name, default in type(self)._pseudo_attr_defaults.items():
+            setattr(self, name, default() if callable(default) else default)
+
     def __init__(self, id=None, deleted_at=None):
         super().__init__()
-        self.id = id
-        self.deleted_at = deleted_at
+        self._init_pseudo_attrs()
+        # Only assign non-None values: unset attributes are omitted from
+        # INSERT/UPDATE so DB defaults apply and existing data is preserved.
+        if id is not None:
+            self.id = id
+        if deleted_at is not None:
+            self.deleted_at = deleted_at
+
+    def _assign(self, **kwargs):
+        for key, value in kwargs.items():
+            if value is not None:
+                setattr(self, key, value)
 
     ###################### SQL ######################
     ###################### SQL ######################
@@ -182,6 +206,22 @@ class Base(DeclarativeBase):
 
         insert_instances = [inst for inst in instances if inst.id is None]
         update_instances = [inst for inst in instances if inst.id is not None]
+        readonly = getattr(cls, '_readonly_attrs', frozenset())
+        mapped_keys = {a.key for a in inspect(cls).column_attrs}
+        vector_keys = set(_vector_attr_keys(cls))
+
+        def column_values(instance):
+            # Only attributes actually set on the instance are written.
+            # Unset columns keep their DB value (no accidental NULL overwrite).
+            values = {}
+            for key in instance.__dict__:
+                if key not in mapped_keys or key == 'id' or key in readonly:
+                    continue
+                value = getattr(instance, key)
+                if key in vector_keys and value is None:
+                    continue
+                values[getattr(cls, key)] = value
+            return values
 
         try:
             with SessionLocal() as session:
@@ -189,30 +229,15 @@ class Base(DeclarativeBase):
                     if not skip_hooks and insert_instances and hasattr(cls, 'beforeInsertHook'):
                         cls.beforeInsertHook(session, insert_instances)
 
-                    vector_attrs = _vector_attr_keys(cls)
                     for instance in insert_instances:
-                        # Columns left unset are omitted from the INSERT so the DB
-                        # default applies; None vectors must be skipped because
-                        # VEC_FromText(NULL) is not valid (matches old ORM behavior).
-                        for attr_key in vector_attrs:
-                            if getattr(instance, attr_key) is None:
-                                try:
-                                    delattr(instance, attr_key)
-                                except AttributeError:
-                                    pass
-                        session.add(instance)
-                    session.flush()
+                        result = session.execute(insert(cls).values(column_values(instance)))
+                        primary_key = result.inserted_primary_key
+                        if primary_key:
+                            instance.id = primary_key[0]
 
-                    if update_instances:
-                        update_attrs = [a for a in inspect(cls).column_attrs if a.key != 'id']
-                        for instance in update_instances:
-                            values = {}
-                            for attr in update_attrs:
-                                column = attr.columns[0]
-                                value = getattr(instance, attr.key)
-                                if isinstance(column.type, VectorText) and value is None:
-                                    continue
-                                values[getattr(cls, attr.key)] = value
+                    for instance in update_instances:
+                        values = column_values(instance)
+                        if values:
                             session.execute(
                                 update(cls)
                                 .where(cls.id == instance.id)
@@ -356,7 +381,9 @@ class Base(DeclarativeBase):
         columns = cls.get_columns(include_transient=True)
         instance = cls()
         for column in columns.values():
-            setattr(instance, column.model_attr, data_dict.get(column.model_attr, None))
+            value = data_dict.get(column.model_attr)
+            if value is not None:
+                setattr(instance, column.model_attr, value)
         return instance
 
     @classmethod
@@ -374,6 +401,16 @@ class Base(DeclarativeBase):
     @classmethod
     def to_dataframe(cls, instances: List) -> pd.DataFrame:
         return pd.DataFrame(cls.to_dict_list(instances))
+
+
+@event.listens_for(Base, "load", propagate=True)
+def _init_pseudo_attrs_on_load(instance, context):
+    """
+    ORM loads bypass __init__, so pseudo-attrs declared in
+    `_pseudo_attr_defaults` (e.g. `batch._request`, `prompt.similarities`)
+    must be initialized here as well.
+    """
+    instance._init_pseudo_attrs()
 
 
 @lru_cache(maxsize=None)

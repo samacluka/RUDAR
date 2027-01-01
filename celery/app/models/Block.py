@@ -21,16 +21,13 @@ class Block(Base):
     embedding_1024: Mapped[Optional[list]] = mapped_column(VectorText(1024))
     embedding_4096: Mapped[Optional[list]] = mapped_column(VectorText(4096))
 
-    report = None
+    _pseudo_attr_defaults = {'report': None}
 
     def __init__(self, id=None, deleted_at=None, report_id=None, page_number=None, text=None, embedding=None, embedding_768=None, embedding_1024=None, embedding_4096=None):
         super().__init__(id, deleted_at)
-        self.report_id = report_id
-        self.page_number = page_number
-        self.text = text
-        self.embedding_768 = embedding_768
-        self.embedding_1024 = embedding_1024
-        self.embedding_4096 = embedding_4096
+        self._assign(report_id=report_id, page_number=page_number, text=text,
+                     embedding_768=embedding_768, embedding_1024=embedding_1024,
+                     embedding_4096=embedding_4096)
         if embedding is not None:
             self.embedding = embedding
 

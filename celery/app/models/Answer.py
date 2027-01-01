@@ -2,7 +2,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from typing import Optional
-from sqlalchemy import BigInteger, Numeric, Text
+from sqlalchemy import BigInteger, Numeric, SmallInteger, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -15,18 +15,18 @@ class Answer(Base):
     report_id: Mapped[int] = mapped_column(BigInteger)
     prompt_id: Mapped[int] = mapped_column(BigInteger)
     answer: Mapped[Optional[str]] = mapped_column(Text)
+    verified: Mapped[Optional[int]] = mapped_column(SmallInteger)
     processing_cost: Mapped[Optional[float]] = mapped_column(Numeric(15, 10))
 
-    report = None
-    prompt = None
+    # `verified` is user input owned by the UI; the worker only reads it.
+    _readonly_attrs = frozenset({'verified'})
 
-    def __init__(self, id=None, deleted_at=None, batch_id=None, report_id=None, prompt_id=None, answer=None, processing_cost=None):
+    _pseudo_attr_defaults = {'report': None, 'prompt': None}
+
+    def __init__(self, id=None, deleted_at=None, batch_id=None, report_id=None, prompt_id=None, answer=None, verified=None, processing_cost=None):
         super().__init__(id, deleted_at)
-        self.batch_id = batch_id
-        self.report_id = report_id
-        self.prompt_id = prompt_id
-        self.answer = answer
-        self.processing_cost = processing_cost
+        self._assign(batch_id=batch_id, report_id=report_id, prompt_id=prompt_id,
+                     answer=answer, verified=verified, processing_cost=processing_cost)
 
     @classmethod
     def beforeInsertHook(cls, session, insert_instances):

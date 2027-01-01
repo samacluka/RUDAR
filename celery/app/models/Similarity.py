@@ -16,16 +16,12 @@ class Similarity(Base):
     prompt_id: Mapped[int] = mapped_column(BigInteger)
     relatedness: Mapped[Optional[float]] = mapped_column(Float)
 
-    report = None
-    block = None
-    prompt = None
+    _pseudo_attr_defaults = {'report': None, 'block': None, 'prompt': None}
 
     def __init__(self, id=None, deleted_at=None, report_id=None, block_id=None, prompt_id=None, relatedness=None):
         super().__init__(id, deleted_at)
-        self.report_id = report_id
-        self.block_id = block_id
-        self.prompt_id = prompt_id
-        self.relatedness = relatedness
+        self._assign(report_id=report_id, block_id=block_id, prompt_id=prompt_id,
+                     relatedness=relatedness)
 
     def __repr__(self):
         return f"Similarity(report_id={self.report_id}, block_id={self.block_id}, prompt_id={self.prompt_id}, relatedness={self.relatedness})"

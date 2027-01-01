@@ -21,15 +21,11 @@ class Task(Base):
 
     def __init__(self, id=None, deleted_at=None, cancelled_at=None, batch_id=None, report_id=None, last_completed_step_id=None, task_status_id=None, reviewed=None, error_notes=None, processing_milliseconds=None, processing_cost=None):
         super().__init__(id, deleted_at)
-        self.cancelled_at = cancelled_at
-        self.batch_id = batch_id
-        self.report_id = report_id
-        self.last_completed_step_id = last_completed_step_id
-        self.task_status_id = task_status_id
-        self.reviewed = reviewed
-        self.error_notes = error_notes
-        self.processing_milliseconds = processing_milliseconds
-        self.processing_cost = processing_cost
+        self._assign(cancelled_at=cancelled_at, batch_id=batch_id, report_id=report_id,
+                     last_completed_step_id=last_completed_step_id,
+                     task_status_id=task_status_id, reviewed=reviewed,
+                     error_notes=error_notes, processing_milliseconds=processing_milliseconds,
+                     processing_cost=processing_cost)
 
     def __repr__(self):
         return f"Task(cancelled_at={self.cancelled_at}, batch_id={self.batch_id}, report_id={self.report_id}, last_completed_step_id={self.last_completed_step_id}, task_status_id={self.task_status_id}, error_notes={self.error_notes}, processing_milliseconds={self.processing_milliseconds}, processing_cost={self.processing_cost})"

@@ -15,13 +15,11 @@ class UOM(Base):
     symbol: Mapped[Optional[str]] = mapped_column(String(50))
     dimension_id: Mapped[Optional[int]] = mapped_column(BigInteger)
 
-    dimension = None
+    _pseudo_attr_defaults = {'dimension': None}
 
     def __init__(self, id=None, deleted_at=None, name=None, symbol=None, dimension_id=None):
         super().__init__(id, deleted_at)
-        self.name = name
-        self.symbol = symbol
-        self.dimension_id = dimension_id
+        self._assign(name=name, symbol=symbol, dimension_id=dimension_id)
 
     def get_name(self) -> str:
         return self.name or self.symbol or None

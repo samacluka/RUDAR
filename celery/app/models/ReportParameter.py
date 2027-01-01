@@ -17,30 +17,27 @@ class ReportParameter(Base):
     report_id: Mapped[int] = mapped_column(BigInteger)
     parameter_id: Mapped[int] = mapped_column(BigInteger)
     prompt_id: Mapped[int] = mapped_column(BigInteger)
-    error_notes: Mapped[Optional[str]] = mapped_column(String(300))
     processing_cost: Mapped[Optional[float]] = mapped_column(Numeric(15, 10))
+    error_notes: Mapped[Optional[str]] = mapped_column(String(300))
+    verified: Mapped[Optional[int]] = mapped_column(SmallInteger)
     date_value: Mapped[Optional[datetime]] = mapped_column(DateTime)
     string_value: Mapped[Optional[str]] = mapped_column(String(250))
     number_value: Mapped[Optional[float]] = mapped_column(Numeric(50, 20))
     boolean_value: Mapped[Optional[int]] = mapped_column(SmallInteger)
 
-    report = None
-    parameter = None
-    prompt = None
-    data_type = None
-    uom = None
+    # `verified` is user input owned by the UI; the worker only reads it.
+    _readonly_attrs = frozenset({'verified'})
 
-    def __init__(self, id=None, deleted_at=None, batch_id=None, report_id=None, parameter_id=None, error_notes=None, processing_cost=None, date_value=None, string_value=None, number_value=None, boolean_value=None):
+    _pseudo_attr_defaults = {'report': None, 'parameter': None, 'prompt': None,
+                             'data_type': None, 'uom': None}
+
+    def __init__(self, id=None, deleted_at=None, batch_id=None, report_id=None, parameter_id=None, prompt_id=None, processing_cost=None, error_notes=None, verified=None, date_value=None, string_value=None, number_value=None, boolean_value=None):
         super().__init__(id, deleted_at)
-        self.batch_id = batch_id
-        self.report_id = report_id
-        self.parameter_id = parameter_id
-        self.error_notes = error_notes
-        self.processing_cost = processing_cost
-        self.date_value = date_value
-        self.string_value = string_value
-        self.number_value = number_value
-        self.boolean_value = boolean_value
+        self._assign(batch_id=batch_id, report_id=report_id, parameter_id=parameter_id,
+                     prompt_id=prompt_id, processing_cost=processing_cost,
+                     error_notes=error_notes, verified=verified, date_value=date_value,
+                     string_value=string_value, number_value=number_value,
+                     boolean_value=boolean_value)
 
     def getValue(self, dataTypeId: int):
         if(dataTypeId == DataType.STRING): return self.string_value

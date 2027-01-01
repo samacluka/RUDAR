@@ -19,5 +19,4 @@ class TaskStatus(Base):
 
     def __init__(self, id=None, deleted_at=None, name=None, description=None):
         super().__init__(id, deleted_at)
-        self.name = name
-        self.description = description
+        self._assign(name=name, description=description)

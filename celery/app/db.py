@@ -1,4 +1,5 @@
 import logging
+from contextlib import contextmanager
 logger = logging.getLogger(__name__)
 
 from sqlalchemy import create_engine
@@ -13,3 +14,15 @@ engine = create_engine(
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
+
+
+@contextmanager
+def get_db_connection():
+    """
+    DBAPI-level connection from the SQLAlchemy pool.
+    """
+    connection = engine.raw_connection()
+    try:
+        yield connection
+    finally:
+        connection.close()
