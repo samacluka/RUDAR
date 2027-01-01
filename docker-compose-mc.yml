@@ -27,7 +27,7 @@ services:
     env_file: ".env"
     volumes:
       - rabbitmq_vol:/var/lib/rabbitmq
-      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
+      - ./messagebroker/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
     networks:
       - rudarnet
     healthcheck:
