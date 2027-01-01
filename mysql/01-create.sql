@@ -448,7 +448,8 @@ BEGIN
 	DELETE FROM evaluations
   WHERE report_id = reportId
   AND expression_id = expressionId
-  AND NOT(is_deleted);
+  AND NOT(is_deleted)
+  AND verified = 0;
 
 END//
 DELIMITER ;
