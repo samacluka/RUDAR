@@ -76,18 +76,3 @@ class PromptsService:
         params.append(offset)
 
         return Prompt.execute_select_query(query, params)
-
-    @staticmethod
-    def generate_and_save_prompt_embeddings(prompts: List[Prompt]) -> List[Prompt]:       
-        if len(prompts) == 0:
-            return []
-        
-        logger.info(f"Generate prompt embeddings for {len(prompts)} prompt(s)")
-        
-        texts = [prompt.text for prompt in prompts]
-        embeddings = generate_embeddings(texts)
-        for prompt, embedding in zip(prompts, embeddings):
-            prompt.embedding = embedding
-        
-        return Prompt.saveAll( prompts )
-        

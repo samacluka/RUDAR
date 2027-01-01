@@ -2,31 +2,34 @@ import logging
 logger = logging.getLogger(__name__)
 
 from datetime import datetime
+from typing import Optional
+from sqlalchemy import BigInteger, DateTime, Numeric, SmallInteger, String
+from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, Column
+from app.models.base import Base
 from app.models import DataType
-from app.utils.validator_util import validate_date
+
 
 class ReportParameter(Base):
     __tablename__ = 'report_parameters'
 
-    batch_id = Column('batch_id')
-    report_id = Column('report_id')
-    parameter_id = Column('parameter_id')
-    prompt_id = Column('prompt_id')
-    error_notes = Column('error_notes')
-    processing_cost = Column('processing_cost')
-    date_value = Column('date_value', is_date=True)
-    string_value = Column('string_value')
-    number_value = Column('number_value')
-    boolean_value = Column('boolean_value')
+    batch_id: Mapped[Optional[int]] = mapped_column(BigInteger)
+    report_id: Mapped[int] = mapped_column(BigInteger)
+    parameter_id: Mapped[int] = mapped_column(BigInteger)
+    prompt_id: Mapped[int] = mapped_column(BigInteger)
+    error_notes: Mapped[Optional[str]] = mapped_column(String(300))
+    processing_cost: Mapped[Optional[float]] = mapped_column(Numeric(15, 10))
+    date_value: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    string_value: Mapped[Optional[str]] = mapped_column(String(250))
+    number_value: Mapped[Optional[float]] = mapped_column(Numeric(50, 20))
+    boolean_value: Mapped[Optional[int]] = mapped_column(SmallInteger)
 
     report = None
     parameter = None
     prompt = None
     data_type = None
     uom = None
-    
+
     def __init__(self, id=None, deleted_at=None, batch_id=None, report_id=None, parameter_id=None, error_notes=None, processing_cost=None, date_value=None, string_value=None, number_value=None, boolean_value=None):
         super().__init__(id, deleted_at)
         self.batch_id = batch_id
@@ -38,25 +41,23 @@ class ReportParameter(Base):
         self.string_value = string_value
         self.number_value = number_value
         self.boolean_value = boolean_value
-        
+
     def getValue(self, dataTypeId: int):
         if(dataTypeId == DataType.STRING): return self.string_value
         elif(dataTypeId == DataType.NUMBER): return self.number_value
         elif(dataTypeId == DataType.DATE): return self.date_value
         elif(dataTypeId == DataType.BOOLEAN): return self.boolean_value
         return None
-        
+
     @classmethod
-    def beforeInsertHook(cls, connection, insert_instances):
+    def beforeInsertHook(cls, session, insert_instances):
         logger.info(f"Deleting old report parameters by report and parameter")
-        cursor = connection.cursor()
         seen = set()
-        update_query = f"CALL _delete_report_parameters_by_report_and_parameter(%s, %s);"
         for instance in insert_instances:
             values = (instance.report_id, instance.parameter_id)
             if values in seen or not all(values):
                 print(f"Skipping deletion hook for: {values}")
                 continue
             seen.add(values)
-            cursor.execute(update_query, values)
-        
+            cls.call_procedure(session, "CALL _delete_report_parameters_by_report_and_parameter(:report_id, :parameter_id);",
+                               {"report_id": instance.report_id, "parameter_id": instance.parameter_id})

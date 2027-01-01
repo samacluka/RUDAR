@@ -1,6 +1,7 @@
 from app import Config
 
 rates_by_model = {
+    "gpt-6-luna": {"input": 0.1, "cached": 0.1, "ouput": 0.5},
     "gpt-5.2": {"input": 1.75, "cached": 0.175, "ouput": 14},
     "gpt-5.1": {"input": 1.25, "cached": 0.125, "ouput": 10},
     "gpt-5": {"input": 1.25, "cached": 0.125, "ouput": 10},

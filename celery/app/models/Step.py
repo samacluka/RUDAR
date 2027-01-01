@@ -1,8 +1,13 @@
-from app.models.base import Base, Column
+from typing import Optional
+from sqlalchemy import SmallInteger, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
 
 class Step(Base):
     __tablename__ = 'steps'
-    
+
     REPORT_DISSECTION = 1
     EMBEDDING_GENERATION = 2
     ANSWERS_EXTRACTION = 3
@@ -24,10 +29,10 @@ class Step(Base):
         EXPRESSION_EVALUATION: "process_step_4_expression_evaluation",
     }
 
-    name = Column('name')
-    icon_name = Column('icon_name')
-    order_number = Column('order_number')
-    
+    name: Mapped[str] = mapped_column(String(75))
+    icon_name: Mapped[str] = mapped_column(String(25))
+    order_number: Mapped[int] = mapped_column(SmallInteger)
+
     def __init__(self, id=None, deleted_at=None, name=None, icon_name=None, order_number=None):
         super().__init__(id, deleted_at)
         self.name = name

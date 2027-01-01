@@ -1,134 +1,132 @@
 import logging
 logger = logging.getLogger(__name__)
 
-from mysql.connector import Error
-from typing import List, Dict, Any
-import pandas as pd
-from app.utils.db_util import get_db_connection
-from .Column import Column
+from datetime import datetime
+from functools import lru_cache
+from typing import List, Dict, Any, Optional
 
-class Base:
-    id = Column('id')
-    deleted_at = Column('deleted_at', is_date=True)
-    
+import pandas as pd
+from sqlalchemy import BigInteger, DateTime, delete, func, inspect, select, text, update
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.db import engine, SessionLocal
+from .types import VectorText
+
+_DIALECT = engine.dialect
+
+
+class _ColumnInfo:
+    """Compatibility wrapper exposing the attributes services expect from Column."""
+    __slots__ = ('key', 'db_column_name', 'model_attr', 'column', 'nullable')
+
+    def __init__(self, key, db_column_name, model_attr, column, nullable):
+        self.key = key
+        self.db_column_name = db_column_name
+        self.model_attr = model_attr
+        self.column = column
+        self.nullable = nullable
+
+    def __repr__(self):
+        return f"_ColumnInfo(db_column_name={self.db_column_name}, model_attr={self.model_attr})"
+
+
+class Base(DeclarativeBase):
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
     _batch_size = 100
-    
-    _all_columns = None
-    _db_columns = None
 
     def __init__(self, id=None, deleted_at=None):
+        super().__init__()
         self.id = id
         self.deleted_at = deleted_at
-        
+
     ###################### SQL ######################
     ###################### SQL ######################
     ###################### SQL ######################
 
     @classmethod
-    def get_columns(cls, include_transient=False) -> Dict[str, Column]:
+    def get_columns(cls, include_transient=False) -> Dict[str, _ColumnInfo]:
         """
-        Get a dictionary of class attributes mapped to their corresponding database column names.
+        Get a dictionary of mapped attributes to their column metadata.
+        `include_transient` is accepted for backwards compatibility; transient
+        attributes are plain Python attributes and were never Column-mapped.
         """
-        if include_transient and cls._all_columns is not None:
-            return cls._all_columns
-        elif not include_transient and cls._db_columns is not None:
-            return cls._db_columns
-        
-        columns = {
-            'id': cls.id,
-            'deleted_at': cls.deleted_at
-        }
-        for name, column in vars(cls).items():
-            if isinstance(column, Column) and (not column.transient or include_transient):
-                columns[name] = column
-                
-        if include_transient:
-            cls._all_columns = columns
-        else:
-            cls._db_columns = columns
-        
-        return columns
+        return _column_infos(cls)
 
     @classmethod
     def _get_columns_str(cls) -> str:
         """
         Helper method to generate a comma-separated string of column names.
         """
-        columns = cls.get_columns(include_transient=False)
-        return ', '.join([column.from_db_placeholder() for column in columns.values()])
+        parts = []
+        for info in _column_infos(cls).values():
+            col = info.column
+            if isinstance(col.type, VectorText):
+                parts.append(f"VEC_ToText(`{col.name}`) AS {info.model_attr}")
+            else:
+                parts.append(f"`{col.name}` AS {info.model_attr}")
+        return ', '.join(parts)
 
     @classmethod
-    def execute_select_query(cls, query: str, params: List[Any], raw: bool=False) -> List['Base'] | List[Dict[str, Any]]:
+    def execute_select_query(cls, query: str, params: List[Any], raw: bool = False):
         """
         Helper method to execute a SQL query and return the results.
         """
-        with get_db_connection() as connection:
-            if not connection:
-                raise ConnectionError("Failed to connect to the database.")
-            
-            query = query.replace('$columns$', cls._get_columns_str()) \
-                        .replace('$table_name$', cls.__tablename__)
-            
+        query = query.replace('$columns$', cls._get_columns_str()) \
+                    .replace('$table_name$', cls.__tablename__)
+
+        # exec_driver_sql requires a tuple for positional params; callers pass lists
+        if isinstance(params, list):
+            params = tuple(params)
+
+        with engine.connect() as connection:
+            result = connection.exec_driver_sql(query, params if params is not None else ())
             try:
-                cursor = connection.cursor(dictionary=True)
-                cursor.execute(query, params)
-                result = cursor.fetchall()
-                if raw:
-                    return result
-                else:
-                    return cls.from_mysql_dict_list(result)
-            except Error as e:
-                logger.error(f"Error executing query: {e}")
+                rows = result.mappings().all()
             finally:
-                cursor.close()
+                result.close()
+
+        if raw:
+            return rows
+        return cls.from_mysql_dict_list(rows)
 
     @classmethod
     def execute_select_query_in_batches(cls, query_template: str, params: List[Any], raw: bool = False) -> List['Base']:
         """
         Executes a SQL query in batches using the class's `_batch_size` for the limit.
         The method loops until no more results are returned, incrementing the offset each time.
-
-        :param query_template: The SQL query template with placeholders.
-        :param params: The parameters to replace the `%s` placeholders in the query.
-        :return: A list of dictionaries representing all query results.
         """
-        
-        with get_db_connection() as connection:
-            if not connection:
-                raise ConnectionError("Failed to connect to the database.")
-            
-            cursor = connection.cursor(dictionary=True)
-            
-            results = []
-            offset = 0
-            
-            try:
-                while True:
-                    # Substitute placeholders in the query template
-                    query = query_template.replace('$columns$', cls._get_columns_str()) \
-                                        .replace('$table_name$', cls.__tablename__) \
-                                        .replace('$limit$', str(cls._batch_size)) \
-                                        .replace('$offset$', str(offset))
-                    
-                    # Execute the query
-                    cursor.execute(query, params)
-                    batch = cursor.fetchall()
-                    if not batch:
-                        break  # No more results, exit the loop
-                    
-                    if raw:
-                        results.extend(batch)
-                    else:
-                        batch = cls.from_mysql_dict_list(batch)
-                        results.extend(batch)
-                    
-                    offset += cls._batch_size  # Increment the offset for the next batch
-            except Error as e:
-                logger.error(f"Error executing query: {e}")
-            finally:
-                cursor.close()
-            
-            return results
+        results = []
+        offset = 0
+
+        if isinstance(params, list):
+            params = tuple(params)
+
+        while True:
+            query = query_template.replace('$columns$', cls._get_columns_str()) \
+                                    .replace('$table_name$', cls.__tablename__) \
+                                    .replace('$limit$', str(cls._batch_size)) \
+                                    .replace('$offset$', str(offset))
+
+            with engine.connect() as connection:
+                result = connection.exec_driver_sql(query, params if params is not None else ())
+                try:
+                    batch = result.mappings().all()
+                finally:
+                    result.close()
+
+            if not batch:
+                break
+
+            if raw:
+                results.extend(batch)
+            else:
+                results.extend(cls.from_mysql_dict_list(batch))
+
+            offset += cls._batch_size
+
+        return results
 
     @classmethod
     def getById(cls, id):
@@ -139,132 +137,101 @@ class Base:
     def getByIds(cls, ids: List[Any]) -> List['Base']:
         """
         Fetches records from the database by their IDs.
-
-        :param ids: A list of IDs to fetch.
-        :return: A list of model instances corresponding to the provided IDs.
         """
         if not ids:
             return []
-        
-        # Generate the query template
-        query_template = f"""
-            SELECT $columns$
-            FROM $table_name$
-            WHERE id IN ({', '.join(['%s'] * len(ids))})
-        """
-        
-        # Execute the query
-        return cls.execute_select_query(query_template, ids)
+
+        with SessionLocal() as session:
+            return list(session.scalars(select(cls).where(cls.id.in_(ids))))
 
     @classmethod
     def getAll(cls, excludeDeleted: bool = True) -> List['Base']:
         """
         Fetches all records from the database, optionally excluding deleted records.
+        """
+        results = []
+        offset = 0
 
-        :param excludeDeleted: If True, excludes records where `is_deleted = 1`.
-        :return: A list of model instances.
-        """
-        # Generate the query template
-        query_template = f"""
-            SELECT $columns$
-            FROM $table_name$
-            {"WHERE is_deleted = 0" if excludeDeleted else ""}
-            LIMIT $limit$
-            OFFSET $offset$
-        """
-        
-        # Execute the query
-        return cls.execute_select_query_in_batches(query_template, [])
+        with SessionLocal() as session:
+            stmt = select(cls)
+            if excludeDeleted:
+                stmt = stmt.where(cls.deleted_at.is_(None))
+
+            while True:
+                batch = session.scalars(stmt.limit(cls._batch_size).offset(offset)).all()
+                if not batch:
+                    break
+                results.extend(batch)
+                if len(batch) < cls._batch_size:
+                    break
+                offset += cls._batch_size
+
+        return results
 
     def save(self, skip_hooks: bool = False):
-        saved = self.__class__.saveAll([self])
+        saved = self.__class__.saveAll([self], skip_hooks=skip_hooks)
         return saved[0] if saved is not None and len(saved) > 0 else None
-    
+
     @classmethod
     def saveAll(cls, instances: List['Base'], skip_hooks: bool = False) -> List['Base']:
         """
         Save a list of instances to the database. Handles both inserts and updates.
-        Returns True if successful, False otherwise.
         """
         if not instances:
-            return []  # Nothing to save
-        
-        def should_be_skipped(instance: 'Base', attr: str, column: Column) -> bool:
-            if attr == 'id':
-                return True  # Skip id
-            value = getattr(instance, attr)
-            if value is None and getattr(column, 'nullable', False):
-                return True  # Skip NULL values for nullable columns
-            if not column.validate(value):
-                return True # Skip invalid values
-            return False
+            return []
 
-        with get_db_connection() as connection:
-            if not connection:
-                logger.error("Failed to get database connection")
-                return False
+        insert_instances = [inst for inst in instances if inst.id is None]
+        update_instances = [inst for inst in instances if inst.id is not None]
 
-            cursor = connection.cursor()
-            try:
-                connection.start_transaction()
-                
-                columns = cls.get_columns(include_transient=False)
-                
-                if not skip_hooks and hasattr(cls, 'beforeInsertHook'):
-                    all_insert_instances = [inst for inst in instances if inst.id is None]
-                    if len(all_insert_instances) > 0:
-                        cls.beforeInsertHook(connection, all_insert_instances)
+        try:
+            with SessionLocal() as session:
+                with session.begin():
+                    if not skip_hooks and insert_instances and hasattr(cls, 'beforeInsertHook'):
+                        cls.beforeInsertHook(session, insert_instances)
 
-                for instance in instances:
-                    if instance.id is None:
-                        column_names = []
-                        placeholders = []
-                        values = []
-                        for attr, column in columns.items():
-                            if should_be_skipped(instance, attr, column):
-                                continue
-                            value = getattr(instance, attr)
-                            column_names.append(column.db_column_name)
-                            placeholders.append(column.to_db_placeholder())
-                            values.append(column.to_db_mapper(value))
+                    vector_attrs = _vector_attr_keys(cls)
+                    for instance in insert_instances:
+                        # Columns left unset are omitted from the INSERT so the DB
+                        # default applies; None vectors must be skipped because
+                        # VEC_FromText(NULL) is not valid (matches old ORM behavior).
+                        for attr_key in vector_attrs:
+                            if getattr(instance, attr_key) is None:
+                                try:
+                                    delattr(instance, attr_key)
+                                except AttributeError:
+                                    pass
+                        session.add(instance)
+                    session.flush()
 
-                        sql = f"INSERT INTO {cls.__tablename__} ({', '.join(column_names)}) VALUES ({', '.join(placeholders)})"
-                        cursor.execute(sql, values)
-                        instance.id = cursor.lastrowid  # Set the generated id
-                    else:
-                        # Update
-                        updates = []
-                        values = []
-                        for attr, column in columns.items():
-                            if should_be_skipped(instance, attr, column):
-                                continue
-                            value = getattr(instance, attr)
-                            updates.append(f"{column.db_column_name} = {column.to_db_placeholder()}")
-                            values.append(column.to_db_mapper(value))
+                    if update_instances:
+                        update_attrs = [a for a in inspect(cls).column_attrs if a.key != 'id']
+                        for instance in update_instances:
+                            values = {}
+                            for attr in update_attrs:
+                                column = attr.columns[0]
+                                value = getattr(instance, attr.key)
+                                if isinstance(column.type, VectorText) and value is None:
+                                    continue
+                                values[getattr(cls, attr.key)] = value
+                            session.execute(
+                                update(cls)
+                                .where(cls.id == instance.id)
+                                .values(values)
+                                .execution_options(synchronize_session=False)
+                            )
 
-                        if updates:  # Only proceed if there are updates to make
-                            sql = f"UPDATE {cls.__tablename__} SET {', '.join(updates)} WHERE id = %s"
-                            values.append(instance.id)
-                            cursor.execute(sql, values)
+                    if not skip_hooks and hasattr(cls, 'afterInsertOrUpdateHook'):
+                        cls.afterInsertOrUpdateHook(session, instances)
 
-                if not skip_hooks and hasattr(cls, 'afterInsertOrUpdateHook'):
-                    cls.afterInsertOrUpdateHook(connection, instances)
+            return instances
 
-                connection.commit()
-                return instances
-
-            except Error as e:
-                logger.error(f"An error occurred while saving to table {cls.__tablename__}: {e}")
-                logger.error(f"Columns: {columns}")
-                logger.error(f"Current instance: {instance}")
-                connection.rollback()
-                return instances
-            finally:
-                cursor.close()
+        except Exception as e:
+            logger.error(f"An error occurred while saving to table {cls.__tablename__}: {e}")
+            raise
 
     def delete(self, hard=True):
         self.__class__.deleteById(self.id, hard)
-            
+
     @classmethod
     def deleteAll(cls, all_instances, hard=True):
         ids = [instance.id for instance in all_instances]
@@ -278,15 +245,24 @@ class Base:
     def deleteByIds(cls, ids, hard=True):
         if not ids:
             return
-        
+
         for i in range(0, len(ids), cls._batch_size):
             batch = ids[i:i + cls._batch_size]
-            placeholders = ', '.join(['%s'] * len(batch))
-            if hard:
-                query = f"DELETE FROM $table_name$ WHERE id IN ({placeholders}) AND is_deleted = 0"
-            else:
-                query = f"UPDATE $table_name$ SET deleted_at = CURRENT_TIMESTAMP() WHERE id IN ({placeholders}) AND is_deleted = 0"
-            cls.execute_select_query(query, tuple(batch))
+            with SessionLocal() as session:
+                with session.begin():
+                    if hard:
+                        session.execute(
+                            delete(cls)
+                            .where(cls.id.in_(batch), cls.deleted_at.is_(None))
+                            .execution_options(synchronize_session=False)
+                        )
+                    else:
+                        session.execute(
+                            update(cls)
+                            .values(deleted_at=func.now())
+                            .where(cls.id.in_(batch), cls.deleted_at.is_(None))
+                            .execution_options(synchronize_session=False)
+                        )
 
     @classmethod
     def for_each_in(
@@ -300,75 +276,81 @@ class Base:
     ):
         if batch_size < 1:
             batch_size = cls._batch_size
-        
+
         outputs = []
         offset = 0
         while True:
             # Update pagination parameters
             query_kwargs.update({"offset": offset, "limit": batch_size})
-            
+
             # Execute query
             results = query_method(**query_kwargs)
             if not results:  # Handles empty list/None/empty queryset
                 break
-            
+
             # Pass results to task
             task_kwargs[results_kw] = results
             output = task_method(**task_kwargs)
             outputs.append(output)
-            
+
             # Stop if batch is smaller than limit (last page)
             if len(results) < batch_size:
                 break
-            
+
             offset += batch_size
-            
+
         return outputs
-    
+
     ###################### HELPERS ######################
     ###################### HELPERS ######################
     ###################### HELPERS ######################
-    
+
+    @classmethod
+    def call_procedure(cls, session, sql: str, params: dict):
+        """
+        Execute a stored procedure inside the current session/transaction.
+        Drains any result sets so the connection is clean for the next statement.
+        """
+        result = session.execute(text(sql), params)
+        if result.returns_rows:
+            result.all()
+
     @classmethod
     def from_mysql_dict(cls, data: Dict[str, Any]) -> 'Base':
         """
         Converts a single database result dictionary into an instance of the model class.
-
-        :param data: A dictionary representing a single row from the database.
-        :return: An instance of the model class.
         """
         if not data:
             return None
-        
-        # Create an instance of the model class
+
         instance = cls()
-        
-        # Map database columns to model attributes
-        for column in cls.get_columns().values():
-            db_value = data.get(column.model_attr)
+
+        for info in _column_infos(cls).values():
+            db_value = data.get(info.model_attr)
             if db_value is not None:
-                setattr(instance, column.model_attr, column.from_db_mapper(db_value))
-        
+                column = info.column
+                processor = column.type.result_processor(_DIALECT, column.type)
+                if processor is not None:
+                    db_value = processor(db_value)
+                setattr(instance, info.model_attr, db_value)
+
         return instance
 
     @classmethod
     def from_mysql_dict_list(cls, data_list: List[Dict[str, Any]]) -> List['Base']:
         """
         Converts a list of database result dictionaries into a list of model instances.
-
-        :param data_list: A list of dictionaries representing rows from the database.
-        :return: A list of instances of the model class.
         """
         return [cls.from_mysql_dict(data) for data in data_list]
-    
+
     #########################
     ### EMBEDDING HELPERS ###
     #########################
-    
+
     def to_dict(self) -> Dict[str, Any]:
         columns = self.__class__.get_columns(include_transient=True)
         return {column.model_attr: getattr(self, column.model_attr, None) for column in columns.values()}
-    
+
     @classmethod
     def from_dict(cls, data_dict: Dict[str, Any]) -> Any:
         columns = cls.get_columns(include_transient=True)
@@ -376,11 +358,11 @@ class Base:
         for column in columns.values():
             setattr(instance, column.model_attr, data_dict.get(column.model_attr, None))
         return instance
-    
+
     @classmethod
     def to_dict_list(cls, instances: List[Any]) -> List[Dict[str, Any]]:
         return [instance.to_dict() for instance in instances]
-    
+
     @classmethod
     def from_dict_list(cls, data_dicts: List[Dict[str, Any]]) -> List[Any]:
         return [cls.from_dict(dict) for dict in data_dicts]
@@ -388,7 +370,33 @@ class Base:
     @classmethod
     def from_dataframe(cls, df: pd.DataFrame) -> List[Any]:
         return cls.from_dict_list(df.to_dict('records'))
-    
+
     @classmethod
     def to_dataframe(cls, instances: List) -> pd.DataFrame:
         return pd.DataFrame(cls.to_dict_list(instances))
+
+
+@lru_cache(maxsize=None)
+def _vector_attr_keys(cls):
+    return tuple(
+        prop.key for prop in inspect(cls).column_attrs
+        if isinstance(prop.columns[0].type, VectorText)
+    )
+
+
+@lru_cache(maxsize=None)
+def _column_infos(cls) -> Dict[str, _ColumnInfo]:
+    mapper = inspect(cls)
+    aliases = getattr(cls, '_column_aliases', {})
+    infos = {}
+    for prop in mapper.column_attrs:
+        column = prop.columns[0]
+        model_attr = aliases.get(prop.key, prop.key)
+        infos[prop.key] = _ColumnInfo(
+            key=prop.key,
+            db_column_name=column.name,
+            model_attr=model_attr,
+            column=column,
+            nullable=column.nullable,
+        )
+    return infos

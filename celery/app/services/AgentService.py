@@ -448,7 +448,7 @@ class Agent:
             return None
 
         args = {
-            'model': 'gpt-5-mini',
+            'model': 'gpt-6-luna',
             'messages': self.formatter.get_messages_for_structured_response(self.state.messages, self.state.prompt),
             'response_format': self.formatter.response_format
         }

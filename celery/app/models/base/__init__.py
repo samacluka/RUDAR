@@ -1,2 +1,3 @@
 from .Base import Base
-from .Column import Column
+from .Column import Column  # legacy, kept for backwards compatibility
+from . import types

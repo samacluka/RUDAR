@@ -2,18 +2,24 @@ import logging
 logger = logging.getLogger(__name__)
 
 import json
-from app.models.base import Base, Column
+from typing import Optional
+from sqlalchemy import BigInteger, Integer, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+from app.models.base.types import VectorText
+
 
 class Block(Base):
     __tablename__ = 'blocks'
 
-    report_id: int = Column('report_id')
-    page_number: int = Column('page_number')
-    text: str = Column('text')
-    
-    embedding_768 = Column('embedding_768', vector_size=768)
-    embedding_1024 = Column('embedding_1024', vector_size=1024)
-    embedding_4096 = Column('embedding_4096', vector_size=4096)
+    report_id: Mapped[int] = mapped_column(BigInteger)
+    page_number: Mapped[Optional[int]] = mapped_column(Integer)
+    text: Mapped[Optional[str]] = mapped_column(Text)
+
+    embedding_768: Mapped[Optional[list]] = mapped_column(VectorText(768))
+    embedding_1024: Mapped[Optional[list]] = mapped_column(VectorText(1024))
+    embedding_4096: Mapped[Optional[list]] = mapped_column(VectorText(4096))
 
     report = None
 
@@ -22,14 +28,15 @@ class Block(Base):
         self.report_id = report_id
         self.page_number = page_number
         self.text = text
-        self.embedding = embedding
         self.embedding_768 = embedding_768
         self.embedding_1024 = embedding_1024
         self.embedding_4096 = embedding_4096
-            
+        if embedding is not None:
+            self.embedding = embedding
+
     def __repr__(self):
         return f"Block(report_id={self.report_id}, page_number={self.page_number}, text={self.text}, embedding_768.length={len(self.embedding_768) if self.embedding_768 else 0}), embedding_1024.length={len(self.embedding_1024) if self.embedding_1024 else 0}), embedding_4096.length={len(self.embedding_4096) if self.embedding_4096 else 0})"
-        
+
     @property
     def embedding(self):
         if hasattr(self, 'embedding_768') and self.embedding_768:
@@ -56,29 +63,25 @@ class Block(Base):
             raise ValueError('Vector must be of length 768, 1024, or 4096')
 
     @classmethod
-    def beforeInsertHook(cls, connection, insert_instances):
+    def beforeInsertHook(cls, session, insert_instances):
         logger.info(f"Deleting old blocks by report")
-        cursor = connection.cursor()
         seen = set()
-        update_query = f"CALL _delete_blocks_by_report(%s);"
         for instance in insert_instances:
             values = (instance.report_id,)
             if values in seen or not all(values):
                 print(f"Skipping deletion hook for: {values}")
                 continue
             seen.add(values)
-            cursor.execute(update_query, values)
-            
+            cls.call_procedure(session, "CALL _delete_blocks_by_report(:report_id);", {"report_id": instance.report_id})
+
     @classmethod
-    def afterInsertOrUpdateHook(cls, connection, instances):
+    def afterInsertOrUpdateHook(cls, session, instances):
         logger.info(f"Updating report flags")
-        cursor = connection.cursor()
         seen = set()
-        update_query = f"CALL _update_report_flags(%s);"
         for instance in instances:
             values = (instance.report_id,)
             if values in seen or not all(values):
                 print(f"Skipping deletion hook for: {values}")
                 continue
             seen.add(values)
-            cursor.execute(update_query, values)
+            cls.call_procedure(session, "CALL _update_report_flags(:report_id);", {"report_id": instance.report_id})
