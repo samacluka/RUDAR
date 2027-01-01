@@ -2,7 +2,7 @@ services:
   mysqlapp:
     build:
       context: .
-      dockerfile: mysql/Dockerfile
+      dockerfile: db/Dockerfile
     restart: on-failure
     deploy:
       restart_policy:
@@ -27,7 +27,7 @@ services:
     env_file: ".env"
     volumes:
       - rabbitmq_vol:/var/lib/rabbitmq
-      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
+      - ./messagebroker/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
     networks:
       - rudarnet
     healthcheck:
@@ -45,7 +45,7 @@ services:
   springapp:
     build:
       context: .
-      dockerfile: spring/Dockerfile
+      dockerfile: backend/Dockerfile
     restart: on-failure
     deploy:
       restart_policy:
@@ -79,7 +79,7 @@ services:
   angularapp:
     build:
       context: .
-      dockerfile: nginx/Dockerfile
+      dockerfile: proxy/Dockerfile
     restart: on-failure
     deploy:
       restart_policy:

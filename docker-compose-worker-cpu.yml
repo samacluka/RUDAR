@@ -2,7 +2,7 @@ services:
   celeryapp:
     build:
       context: .
-      dockerfile: celery/cpu.Dockerfile
+      dockerfile: worker/cpu.Dockerfile
       args:
         EMBEDDING_MODEL: ${EMBEDDING_MODEL}
     restart: on-failure
