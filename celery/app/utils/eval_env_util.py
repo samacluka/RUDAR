@@ -1,3 +1,4 @@
+import ast
 import logging
 logger = logging.getLogger(__name__)
 
@@ -5,6 +6,8 @@ import math
 import re
 import datetime
 from typing import Dict, Set
+
+from simpleeval import DEFAULT_OPERATORS, EvalWithCompoundTypes, safe_power
 
 from app.utils.string_util import cut_around
 
@@ -301,23 +304,10 @@ class EvalEnvUtil:
         'bool': bool,
     }
     
-    _base_safe_env = {
-        '__builtins__': {
-            'True': True,
-            'False': False,
-            'None': None,
-            'bool': bool,
-            'int': int,
-            'float': float,
-            'str': str,
-            'list': list,
-            'tuple': tuple,
-            'dict': dict
-        },
-        **functions
-    }
-    
-    
+    # `^` is mapped to safe_power (same limit as `**`) since it is used as
+    # exponentiation in expressions, not bitwise XOR.
+    _operators = {**DEFAULT_OPERATORS, ast.BitXor: safe_power}
+
     @staticmethod
     def extract_variable_names(expression: str) -> Set[str]:
         """Extract all variable names (with $ prefix) from expression."""
@@ -326,17 +316,20 @@ class EvalEnvUtil:
         return set(matches)
 
     @staticmethod
-    def create_eval_environment(variables: Dict[str, float], variable_names: Set[str], expression: str) -> Dict:
-        """Create evaluation environment with variables."""
-        eval_env = EvalEnvUtil._base_safe_env.copy()
-        
+    def create_evaluator(variables: Dict[str, float], variable_names: Set[str], expression: str) -> EvalWithCompoundTypes:
+        """Create a safe evaluator with the given variables as names."""
+        names = {}
         for var_name in variable_names:
             value = variables.get(var_name)
-            eval_env[var_name] = value
+            names[var_name] = value
             if value is None:
                 logger.warning(f"Variable {var_name} not available for expression: {cut_around(expression, var_name)}")
-        
-        return eval_env
+
+        return EvalWithCompoundTypes(
+            names=names,
+            functions=dict(EvalEnvUtil.functions),
+            operators=EvalEnvUtil._operators,
+        )
 
     @staticmethod
     def normalize_expression(expression: str) -> str:

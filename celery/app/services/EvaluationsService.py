@@ -94,11 +94,11 @@ class EvaluationsService:
     def _evaluate(variables: Dict[str, float], expression: str) -> float:
         """Evaluate a single expression with variable substitution."""
         variable_names = EvalEnvUtil.extract_variable_names(expression)
-        eval_env = EvalEnvUtil.create_eval_environment(variables, variable_names, expression)
+        evaluator = EvalEnvUtil.create_evaluator(variables, variable_names, expression)
         expression = EvalEnvUtil.normalize_expression(expression)
-        
+
         try:
-            return eval(expression, eval_env)
+            return evaluator.eval(expression)
         except Exception as e:
             raise ValueError(f"Error evaluating expression '{expression}': {str(e)}")
 
