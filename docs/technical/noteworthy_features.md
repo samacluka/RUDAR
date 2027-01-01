@@ -12,6 +12,7 @@ This application uses ML models `microsoft/table-transformer-detection` and `mic
 **This has been replaced with python's `eval` method. See:**
 - e31d73d3440136077edc3e01e3127d3c3d50a427 (migrating from Java to Python)
 - 47861ac03922a48bf8151b4bcb3bb98df4e0d226 (Replacing with `eval` method)
+- 92c42ca19c9ee917f2bd4e0a9cfbcae2de0ab95c (Replacing with `simpleeval` method - for security)
 
 This application can derive further insights from variables found in the PDF. This is done by computing mathematical equations given the found variables. The equations are written as strings with each variable starting with the `$` character (PHP notation). Variables may consist of numbers, letters (case-sensitive), and underscores. Python math library functions are available such as `pow`, `sin`, `log`, etc. These mathematical expressions are written in the user interface, saved to the database, and computed during the `Expression Evaluation` step. An example equation may be: `$x * log($y_2)`. 
 
