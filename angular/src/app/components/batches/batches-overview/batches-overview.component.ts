@@ -250,7 +250,7 @@ export class BatchesOverviewComponent {
         },
         {
           headerName: 'Text',
-          field: 'name',
+          field: 'text',
           filter: 'agTextColumnFilter',
           flex: 4
         }
